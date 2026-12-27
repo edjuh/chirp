@@ -283,6 +283,15 @@ def _encode_chars(instr, length=16):
     return outarr
 
 
+def _cwid_setting(field):
+    # CW IDs use the digits and uppercase letters of the name table.
+    # Let the encoder supply 0xFF for unused positions, not ASCII spaces.
+    text = _decode_chars(field.get_value())
+    value = RadioSettingValueString(0, 6, text, autopad=False,
+                                    charset=CHARSET[:36])
+    return RadioSetting("arts_cwid", "CW ID", value)
+
+
 class FTx800Radio(yaesu_clone.YaesuCloneModeRadio):
     """Base class for FT-7800,7900,8800,8900 radios"""
     BAUD_RATE = 9600
@@ -1108,11 +1117,7 @@ class FT8800Radio(FTx800Radio):
         arts.append(RadioSetting("arts_cwid_enable", "CW ID Enable",
                                  RadioSettingValueBoolean(
                                      _settings.arts_cwid_enable)))
-        cwid = RadioSettingValueString(0, 16,
-                                       _decode_chars(
-                                           _settings.arts_cwid.get_value()))
-        cwid.set_charset(CHARSET)
-        arts.append(RadioSetting("arts_cwid", "CW ID", cwid))
+        arts.append(_cwid_setting(_settings.arts_cwid))
 
         # Prog buttons
         opts = [
@@ -1160,9 +1165,7 @@ class FT8800Radio(FTx800Radio):
                     continue
 
                 if setting == "arts_cwid":
-                    oldval = _settings.arts_cwid
-                    newval = _encode_chars(newval.get_value(), 6)
-                    _settings.arts_cwid = newval
+                    _settings.arts_cwid = _encode_chars(newval.get_value(), 6)
                     continue
 
                 if setting.startswith("prog_p"):
