@@ -1210,6 +1210,14 @@ class FT8800RadioRight(FT8800Radio):
 
 
 MEM_FORMAT_8900 = """
+#seekto 0x0043;
+u8 arts_cwid_enable:1,
+   unknown43:7;
+#seekto 0x00E8;
+u8 arts_cwid[6];
+#seekto 0x00F1;
+u8 cwid_related[6];
+
 #seekto 0x0708;
 struct {
   u8 used:1,
@@ -1295,9 +1303,41 @@ class FT8900Radio(FTx800Radio):
                           (320000000, 480000000),
                           (700000000, 985000000)]
         rf.memory_bounds = (1, 799)
+        rf.has_settings = True
         rf.has_tuning_step = False
 
         return rf
+
+    def _cwid_matches(self):
+        # FTB8900 edits both fields, but some images have unrelated text
+        # at 0xF1. Only the matching, 0x41-padded layout is understood.
+        codes = self._memobj.arts_cwid.get_raw().rstrip(b'\xff')
+        return (all(code < 36 for code in codes) and
+                self._memobj.cwid_related.get_raw() == codes.ljust(6, b'\x41'))
+
+    def get_settings(self):
+        arts = RadioSettingGroup("arts", "ARTS")
+        text = _cwid_setting(self._memobj.arts_cwid)
+        if not self._cwid_matches():
+            text.value.set_mutable(False)
+            text.set_doc("CW ID editing requires matching stored identifiers.")
+        arts.append(text)
+        arts.append(RadioSetting(
+            "arts_cwid_enable", "CW ID Enable",
+            RadioSettingValueBoolean(self._memobj.arts_cwid_enable)))
+        return RadioSettings(arts)
+
+    def set_settings(self, settings):
+        for setting in settings.walk():
+            if setting.get_name() == "arts_cwid" and setting.changed():
+                if not self._cwid_matches():
+                    raise errors.InvalidValueError("CW ID fields do not match")
+                codes = bytes(_encode_chars(setting.value.get_value(), 6))
+                self._memobj.arts_cwid.set_raw(codes)
+                self._memobj.cwid_related.set_raw(
+                    codes.rstrip(b'\xff').ljust(6, b'\x41'))
+            elif setting.get_name() == "arts_cwid_enable":
+                self._memobj.arts_cwid_enable = setting.value
 
     def _checksums(self):
         return [yaesu_clone.YaesuChecksum(0x0000, 0x39C7)]
